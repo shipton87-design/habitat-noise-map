@@ -42,6 +42,13 @@ select{max-width:100%}
 .drop.over{border-color:var(--accent);color:#fff}
 .legend{display:grid;grid-template-columns:16px 1fr;gap:4px 8px;align-items:center;font-size:12.5px;margin-top:6px}
 .sw{width:16px;height:12px;border-radius:2px;box-sizing:border-box}
+.legend.chk{grid-template-columns:auto 16px 1fr}
+.legend.chk input{margin:0}
+.legend .n{color:var(--mute);font-size:11.5px;font-variant-numeric:tabular-nums}
+.legend.chk .t{cursor:pointer}
+.lghead{display:flex;align-items:baseline;gap:8px;margin-top:8px;font-size:12px;color:var(--mute)}
+.lghead .grow{flex:1}
+.lghead button{background:none;border:0;color:var(--accent);font-size:12px;padding:2px;cursor:pointer}
 .row.op{margin:2px 0 8px 23px}
 .row.op .opv{width:38px;text-align:right;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
 .row.op input[type=range]{flex:1;width:auto}
@@ -101,14 +108,17 @@ select{max-width:100%}
   <section>
     <h2>Habitats and protection</h2>
     <div class="row"><label class="grow"><input type="checkbox" id="benthic" checked> Benthic habitats</label>
-      <select id="benthicBy" aria-label="Colour benthic habitats by"><option value="vuln">by vulnerability</option><option value="prov">by province</option><option value="none">outline only</option></select></div>
+      <select id="benthicBy" aria-label="Colour benthic habitats by"><option value="vuln">by vulnerability (IOLR)</option><option value="prov">by province</option><option value="none">outline only</option></select></div>
     <div class="row op"><span class="grow small">Opacity</span><input type="range" id="benOp" min="0" max="1" step="0.05" value="1" aria-label="Benthic habitats opacity"><span class="opv" id="benOpV"></span></div>
+    <div class="lghead"><span class="grow" id="benthicTitle">Vulnerability to physical damage (IOLR)</span><button type="button" data-all="vuln" data-v="1">all</button><button type="button" data-all="vuln" data-v="0">none</button></div>
+    <div id="vulnLegend" class="legend chk"></div>
     <div id="benthicLegend" class="legend"></div>
     <div class="row" style="margin-top:10px"><label><input type="checkbox" id="pelagic" checked> Pelagic habitats (dolphins)</label></div>
     <div class="row op"><span class="grow small">Opacity</span><input type="range" id="pelOp" min="0" max="1" step="0.05" value="1" aria-label="Pelagic habitats opacity"><span class="opv" id="pelOpV"></span></div>
     <div class="row"><label><input type="checkbox" id="reserves" checked> Parks, reserves and MPAs</label></div>
     <div class="row op"><span class="grow small">Opacity</span><input type="range" id="resOp" min="0" max="1" step="0.05" value="1" aria-label="Reserves opacity"><span class="opv" id="resOpV"></span></div>
-    <div id="resLegend" class="legend"></div>
+    <div class="lghead"><span class="grow">Status</span><button type="button" data-all="status" data-v="1">all</button><button type="button" data-all="status" data-v="0">none</button></div>
+    <div id="resLegend" class="legend chk"></div>
     <div id="loadMsg" class="small" style="margin-top:8px"></div>
   </section>
 
@@ -241,23 +251,42 @@ const benthicStyle = f => {
   return { color: '#d6f6ff', weight: 1, opacity: o, fillOpacity: 0 };
 };
 const benthicHalo = f => ({ color: HALO, weight: (benthicStyle(f).weight || 1) + 2, opacity: 0.8 * OPV.benthic, fill: false });
+const VNAME = { 1: '1 (lowest)', 2: '2', 3: '3', 4: '4 (highest)' };
+const VSHOW = { 1: true, 2: true, 3: true, 4: true };
+const COUNTS = { vuln: {}, status: {} };
+const swatch = (c, w, fa) => `<span class="sw" style="border:${Math.max(1.5, w)}px solid ${c};background:${fa ? hexA(c, fa) : 'transparent'};box-shadow:0 0 0 1px ${HALO}"></span>`;
+const cnt = n => n === undefined ? '' : ` <span class="n">(${n})</span>`;
 function drawBenthicLegend() {
   const by = $('benthicBy').value;
-  const box = (c, w, fa) => `<span class="sw" style="border:${Math.max(1.5, w)}px solid ${c};background:${fa ? hexA(c, fa) : 'transparent'};box-shadow:0 0 0 1px ${HALO}"></span>`;
-  const items = by === 'vuln' ? [1, 2, 3, 4].map(k => [box(VULN[k], VWT[k], VFILL[k]), `Vulnerability to damage ${k}${k === 4 ? ' (highest)' : k === 1 ? ' (lowest)' : ''}`])
-    : by === 'prov' ? Object.entries(PROV).map(([k, c]) => [box(c, 1.3, 0.12), k]) : [[box('#d6f6ff', 1, 0), 'Habitat outline']];
-  $('benthicLegend').innerHTML = items.map(([sw, t]) => `${sw}<span>${esc(t)}</span>`).join('');
+  /* vulnerability levels: always checkable; swatch shows the vulnerability colour only when colouring by vulnerability */
+  $('vulnLegend').innerHTML = [1, 2, 3, 4].map(k => {
+    const sw = by === 'vuln' ? swatch(VULN[k], VWT[k], VFILL[k]) : swatch('#d6f6ff', 1, 0);
+    return `<input type="checkbox" id="vchk${k}" data-vuln="${k}" ${VSHOW[k] ? 'checked' : ''}>${sw}<label class="t" for="vchk${k}">${esc(VNAME[k])}${cnt(COUNTS.vuln[k])}</label>`;
+  }).join('');
+  $('benthicLegend').innerHTML = by === 'prov' ? Object.entries(PROV).map(([k, c]) => `${swatch(c, 1.3, 0.12)}<span>${esc(k)}</span>`).join('') : '';
 }
+$('vulnLegend').addEventListener('change', e => { const k = e.target.dataset.vuln; if (!k) return; VSHOW[k] = e.target.checked; benthic && benthic.refilter(); });
+const benthicFilter = f => { const v = f.properties.Vuln_2Dmg; return !(v in VSHOW) || VSHOW[v]; };
 function hexA(h, a) { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
 
 /* parks, reserves, MPAs */
 const STATUS = {
   'Declared': ['#b8ff3d', null, 'solid'], 'Declared (draft)': ['#b8ff3d', '8 5', 'dashed'],
   'Approved': ['#ffffff', null, 'solid'], 'Deposited': ['#ffffff', '8 5', 'dashed'], 'Suggested': ['#ffffff', '2 5', 'dotted'],
-  'Marine protected area': ['#b8ff3d', null, 'solid'],
 };
-$('resLegend').innerHTML = Object.entries(STATUS).filter(([k]) => k !== 'Marine protected area').map(([k, [c, , b]]) =>
-  `<span class="sw" style="border:2px ${b} ${c};background:transparent;box-shadow:0 0 0 1px ${HALO}"></span><span>${esc(k)}</span>`).join('');
+const SSHOW = Object.fromEntries(Object.keys(STATUS).map(k => [k, true]));
+function drawResLegend() {
+  $('resLegend').innerHTML = Object.entries(STATUS).map(([k, [c, , b]], i) =>
+    `<input type="checkbox" id="schk${i}" data-status="${esc(k)}" ${SSHOW[k] ? 'checked' : ''}><span class="sw" style="border:2px ${b} ${c};background:transparent;box-shadow:0 0 0 1px ${HALO}"></span><label class="t" for="schk${i}">${esc(k)}${cnt(COUNTS.status[k])}</label>`).join('');
+}
+drawResLegend();
+$('resLegend').addEventListener('change', e => { const k = e.target.dataset.status; if (!k) return; SSHOW[k] = e.target.checked; reserves && reserves.refilter(); });
+const resFilter = f => { const k = (f.properties.STATUS_DES || '').trim(); return !(k in SSHOW) || SSHOW[k]; };
+document.querySelectorAll('.lghead button[data-all]').forEach(b => b.addEventListener('click', () => {
+  const on = b.dataset.v === '1';
+  if (b.dataset.all === 'vuln') { for (const k in VSHOW) VSHOW[k] = on; drawBenthicLegend(); benthic && benthic.refilter(); }
+  else { for (const k in SSHOW) SSHOW[k] = on; drawResLegend(); reserves && reserves.refilter(); }
+}));
 const resStyle = f => { const [c, d] = STATUS[(f.properties.STATUS_DES || '').trim()] || ['#ffffff', '2 5'];
   return { color: c, weight: 2.2, dashArray: d, opacity: OPV.reserves, fillColor: c, fillOpacity: 0.04 * OPV.reserves }; };
 const resHalo = () => ({ color: HALO, weight: 4.4, opacity: 0.85 * OPV.reserves, fill: false });
@@ -278,37 +307,48 @@ function urnPopupBlock(layer) {
 }
 
 /* each vector layer = dark halo underneath + coloured line on top, toggled together */
-function makeLayer(fc, style, halo, popup) {
-  const h = L.geoJSON(fc, { style: halo, interactive: false });
-  const m = L.geoJSON(fc, { style, onEachFeature: (f, l) => {
+function makeLayer(fc, style, halo, popup, filter) {
+  filter = filter || (() => true);
+  const h = L.geoJSON(fc, { style: halo, interactive: false, filter });
+  const m = L.geoJSON(fc, { style, filter, onEachFeature: (f, l) => {
     l.bindPopup(() => popup(f.properties) + urnPopupBlock(l), { maxWidth: 340 });
   }});
   const g = L.layerGroup([h, m]);
   g.restyle = () => { h.setStyle(halo); m.setStyle(style); };
+  /* re-add only the features that pass the current sub-category filter */
+  g.refilter = () => { map.closePopup(); h.clearLayers(); m.clearLayers(); h.addData(fc); m.addData(fc); keepOrder(); };
   g.front = () => { h.bringToFront(); m.bringToFront(); };
   return g;
 }
 
+function keepOrder() { /* benthic at the bottom, then pelagic, reserves on top */
+  if (pelagic && map.hasLayer(pelagic)) pelagic.front();
+  if (reserves && map.hasLayer(reserves)) reserves.front();
+}
 async function loadAll() {
   $('loadMsg').textContent = 'Loading IsraMarBio layers…';
   const errs = [];
   await Promise.all([
     loadFC('habitats').then(fc => {
+      fc.features.forEach(f => { const v = f.properties.Vuln_2Dmg; COUNTS.vuln[v] = (COUNTS.vuln[v] || 0) + 1; });
+      drawBenthicLegend();
       benthic = makeLayer(fc, benthicStyle, benthicHalo, p => `<h3>${esc(p.Hab_Label || p.Habitat_na)}</h3>` + popupTable([
-        ['Province', p.Province], ['Substrate', p.Substrate_], ['Vulnerability', p.Vuln_2Dmg],
-        ['Defined by', p.Habitat_so], ['Comments', p.Comments]]));
+        ['Province', p.Province], ['Substrate', p.Substrate_], ['Vulnerability to physical damage (IOLR)', p.Vuln_2Dmg],
+        ['Defined by', p.Habitat_so], ['Comments', p.Comments]]), benthicFilter);
       if ($('benthic').checked) benthic.addTo(map);
     }).catch(e => errs.push(e.message)),
     loadFC('pelagic').then(fc => {
       pelagic = makeLayer(fc, pelStyle, pelHalo,
         p => `<h3><i>${esc((p.HabitatName || '').replace(/_/g, ' '))}</i></h3>` + popupTable([
-          ['Habitat', 'Pelagic (water column)'], ['Province', p.Province], ['Vulnerability', p.Vulnerability], ['Source', p.HabitatSource]]));
+          ['Habitat', 'Pelagic (water column)'], ['Province', p.Province], ['Vulnerability to physical damage (IOLR)', p.Vulnerability], ['Source', p.HabitatSource]]));
       if ($('pelagic').checked) pelagic.addTo(map);
     }).catch(e => errs.push(e.message)),
     loadFC('reserves').then(fc => {
+      fc.features.forEach(f => { const k = (f.properties.STATUS_DES || '').trim(); COUNTS.status[k] = (COUNTS.status[k] || 0) + 1; });
+      drawResLegend();
       reserves = makeLayer(fc, resStyle, resHalo, p => `<h3>${esc((p.PARK_ENG_N || '').trim())}</h3>` + popupTable([
         ['Type', p.PARK_TYPE_], ['Status', p.STATUS_DES], ['Plan', p.PLAN_NUMBE],
-        ['Area', Number.isFinite(p.Shape__Area) ? `${(p.Shape__Area / 1e6).toFixed(2)} km²` : '']]));
+        ['Area', Number.isFinite(p.Shape__Area) ? `${(p.Shape__Area / 1e6).toFixed(2)} km²` : '']]), resFilter);
       if ($('reserves').checked) reserves.addTo(map);
     }).catch(e => errs.push(e.message)),
   ]);
